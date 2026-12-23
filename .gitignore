@@ -1,0 +1,19 @@
+bin/
+obj/
+publish/
+android/build/
+.vs/
+.claude/
+*.user
+# The signing key for the tablet app stays on this PC. Back it up: without it, tablets must reinstall the app.
+signing/
+# Files from the first version, kept locally
+/*.exe
+/*.dll
+/*.apk
+/*.ipa
+/*.bat
+/*.html
+/*.mobileconfig
+/README_SETUP_GUIDE.md
+/DeskExtend-iOS/

@@ -1,0 +1,22 @@
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: Build
+        shell: pwsh
+        run: dotnet publish src/DeskExtend -c Release -o publish "-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))"
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME publish/DeskExtend.exe --title "DeskExtend $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes

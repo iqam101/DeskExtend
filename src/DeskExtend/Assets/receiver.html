@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DeskExtend">
+<title>DeskExtend</title>
+<style>
+  * { box-sizing: border-box; margin: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  html, body { height: 100%; background: #000; overflow: hidden; color: #ECEDEE; font: 16px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; }
+  canvas { position: fixed; inset: 0; margin: auto; display: block; touch-action: none; }
+  #cover { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 8px; padding: 24px; background: #101214; transition: opacity .2s; }
+  #cover.off { opacity: 0; pointer-events: none; }
+  #cover h1 { font-size: 24px; font-weight: 600; letter-spacing: -.01em; }
+  #cover p { color: #9298A1; max-width: 34ch; }
+  #sound { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); padding: 12px 18px; border: 0; border-radius: 10px; background: #ECEDEE; color: #101214; font: 600 15px inherit; font-family: inherit; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="screen"></canvas>
+<button id="sound" hidden>Turn on sound</button>
+<div id="cover"><h1 id="title">Connecting to your PC</h1><p id="text">This takes a moment.</p></div>
+<script>
+const canvas = document.getElementById('screen'), ctx = canvas.getContext('2d', { alpha: false });
+const cover = document.getElementById('cover'), soundBtn = document.getElementById('sound');
+let ws, lastMessage = 0, retry = 500, pending = null, drawing = false, audio = null, playAt = 0, pointer = null;
+
+function fit() {
+  if (!canvas.width) return;
+  const s = Math.min(innerWidth / canvas.width, innerHeight / canvas.height);
+  canvas.style.width = canvas.width * s + 'px';
+  canvas.style.height = canvas.height * s + 'px';
+}
+addEventListener('resize', fit);
+
+function connect() {
+  const mine = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' + location.search);
+  mine.binaryType = 'arraybuffer';
+  lastMessage = Date.now();
+  mine.onopen = () => { retry = 500; };
+  mine.onmessage = e => {
+    lastMessage = Date.now();
+    const kind = new Uint8Array(e.data, 0, 1)[0];
+    if (kind === 1) { pending = new Blob([new Uint8Array(e.data, 1)], { type: 'image/jpeg' }); draw(); }
+    else if (kind === 2) { if (audio) play(e.data.slice(1)); else soundBtn.hidden = false; }
+  };
+  mine.onclose = () => {
+    if (mine !== ws) return;
+    mine.onclose = null;
+    document.getElementById('title').textContent = 'Not connected';
+    document.getElementById('text').textContent = 'Check that DeskExtend is open on your PC and both devices are on the same connection. Trying again automatically.';
+    cover.className = '';
+    soundBtn.hidden = true;
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 1.6, 4000);
+  };
+}
+
+async function draw() {
+  if (drawing) return;
+  drawing = true;
+  while (pending) {
+    const blob = pending; pending = null;
+    try {
+      const img = await createImageBitmap(blob);
+      if (canvas.width !== img.width || canvas.height !== img.height) { canvas.width = img.width; canvas.height = img.height; fit(); }
+      ctx.drawImage(img, 0, 0);
+      img.close();
+      cover.className = 'off';
+    } catch (err) { console.warn('Skipped a picture', err); }
+    send(9, 0, 0);
+  }
+  drawing = false;
+}
+
+function send(a, x, y) { if (ws.readyState === 1) ws.send(JSON.stringify({ a, x: +x.toFixed(5), y: +y.toFixed(5) })); }
+
+function touch(a, e) {
+  const r = canvas.getBoundingClientRect();
+  send(a, Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)));
+}
+canvas.addEventListener('pointerdown', e => { if (pointer !== null) return; pointer = e.pointerId; canvas.setPointerCapture(pointer); touch(2, e); e.preventDefault(); });
+canvas.addEventListener('pointermove', e => { if (e.pointerId === pointer) touch(1, e); });
+for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, e => { if (e.pointerId === pointer) { pointer = null; touch(3, e); } });
+addEventListener('contextmenu', e => e.preventDefault());
+
+soundBtn.onclick = () => { audio = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 }); audio.resume(); soundBtn.hidden = true; };
+function play(data) {
+  const pcm = new Int16Array(data), n = pcm.length >> 1;
+  if (!n) return;
+  const now = audio.currentTime;
+  if (playAt < now) playAt = now + 0.04;      // fell behind: leave a small cushion
+  else if (playAt > now + 0.25) return;       // too far ahead: drop, so sound stays with the picture
+  const b = audio.createBuffer(2, n, 48000), l = b.getChannelData(0), r = b.getChannelData(1);
+  for (let i = 0; i < n; i++) { l[i] = pcm[2 * i] / 32768; r[i] = pcm[2 * i + 1] / 32768; }
+  const s = audio.createBufferSource();
+  s.buffer = b; s.connect(audio.destination); s.start(playAt);
+  playAt += b.duration;
+}
+
+setInterval(() => { if (ws.onclose && Date.now() - lastMessage > 7000) { const dead = ws, gone = ws.onclose; dead.onclose = dead.onmessage = null; dead.close(); gone(); } }, 2000);
+let lock; const awake = async () => { try { if (document.visibilityState === 'visible') lock = await navigator.wakeLock?.request('screen'); } catch {} };
+document.addEventListener('visibilitychange', awake); awake();
+connect();
+</script>
+</body>
+</html>
