@@ -15,15 +15,13 @@ namespace DeskExtend;
 
 public partial class MainWindow : Window
 {
-    const string DriverPage = "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases";
-
     readonly Settings _settings = Settings.Load();
     readonly StreamServer _server;
     readonly Tablets _tablets;
     readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     readonly DispatcherTimer _statsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     bool _loading = true, _settingUp, _updating;
-    string? _problem;
+    string? _problem, _screens;
     Update? _update;
     Frame? _shown;
     Stats _stats;
@@ -168,6 +166,8 @@ public partial class MainWindow : Window
         _loading = true;
         var all = Displays.All();
         var pick = Displays.Pick(all, _settings.Display);
+        var screens = "Screens: " + string.Join(", ", all.Select(d => d.Label));
+        if (screens != _screens) Log.Write(_screens = screens);
         DisplayBox.ItemsSource = all;
         DisplayBox.SelectedItem = pick;
         _server.Display = pick;
@@ -187,10 +187,10 @@ public partial class MainWindow : Window
             { Primary: true } => "The tablet mirrors this screen.",
             _ => null
         };
-        if (!haveExtra) note = "To use the tablet as its own screen, Windows needs an extra screen.";
+        if (!haveExtra) note = "To use the tablet as its own screen, add an extra screen to Windows. This installs a small display driver once.";
         DisplayNote.Text = note ?? "";
         DisplayNote.Visibility = note == null ? Visibility.Collapsed : Visibility.Visible;
-        ExtendButton.Content = haveExtra ? "Extend desktop" : Displays.VirtualDriverInstalled() ? "Turn on extra screen" : "Get extra screen";
+        ExtendButton.Content = haveExtra ? "Extend desktop" : Displays.VirtualDriverInstalled() ? "Turn on extra screen" : "Add extra screen";
         _loading = was;
     }
 
@@ -213,13 +213,29 @@ public partial class MainWindow : Window
     async void Extend_Click(object sender, RoutedEventArgs e)
     {
         if (Displays.All().Any(d => d.Virtual)) Displays.Extend();
-        else if (Displays.VirtualDriverInstalled())
+        else
         {
+            bool installed = Displays.VirtualDriverInstalled();
             ExtendButton.IsEnabled = false;
-            await Displays.EnableVirtualAsync();
+            DisplayNote.Text = installed ? "Turning on the extra screen…" : "Adding the extra screen. Choose Yes and Install when Windows asks.";
+            bool ok = installed ? await Displays.EnableVirtualAsync() : await ExtraScreen.InstallAsync();
+            DisplayInfo? extra = null;
+            for (int i = 0; ok && extra == null && i < 10; i++)
+            {
+                await Task.Delay(1000);
+                extra = Displays.All().FirstOrDefault(d => d.Virtual);
+                if (extra == null && i == 3) Displays.Extend();
+            }
+            if (extra != null)
+            {
+                if (extra.Bounds.Width is < 1024 or > 2560) await Task.Run(() => Displays.SetMode(extra.Device, new(1920, 1080, 60)));
+                _settings.Display = extra.Device;
+                _settings.Save();
+            }
+            LoadDisplays();
+            if (extra == null) DisplayNote.Text = "The extra screen was not added. Try again and choose Yes and Install when Windows asks.";
             ExtendButton.IsEnabled = true;
         }
-        else Open(DriverPage);
     }
 
     void Arrange_Click(object sender, RoutedEventArgs e) => Open("ms-settings:display");

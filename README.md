@@ -2,7 +2,7 @@
 
 Use an Android tablet as a second screen for Windows over a USB cable, with sound and touch. iPhones, iPads and other devices can connect through their browser.
 
-**[Download DeskExtend.exe](https://github.com/iqam101/DeskExtend/releases/latest/download/DeskExtend.exe)**. It is one file and needs no installation (Windows 10 or 11, 64-bit).
+**[Download DeskExtend.exe](https://github.com/iqam101/DeskExtend/releases/latest/download/DeskExtend.exe)**. It is one file with everything inside, including the tablet app and the display driver. Copy it to any PC and open it (Windows 10 or 11, 64-bit).
 
 ## Android tablet
 
@@ -18,7 +18,9 @@ Press **Show connection code** and scan it. The device must be on the same Wi-Fi
 
 ## Use the tablet as its own screen
 
-Windows needs an extra screen to extend onto. DeskExtend works with the free [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases). Once it is installed, choose **Extra screen** and drag windows onto it. Without it, the tablet mirrors a screen you already have.
+Press **Add extra screen** once, and choose Yes and Install when Windows asks. This installs the bundled [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) (MIT License). Then drag windows onto the extra screen. Without it, the tablet mirrors a screen you already have.
+
+To remove it, open Device Manager, Display adapters, right-click Virtual Display Driver and choose Uninstall device.
 
 ## Picture settings
 

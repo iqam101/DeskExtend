@@ -31,6 +31,15 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args is [ExtraScreen.InstallArgument])
+        {
+            int code = 0;
+            try { ExtraScreen.Install(); }
+            catch (Exception x) { Log.Write("Installing the extra screen failed: " + x); code = 1; }
+            Shutdown(code);
+            return;
+        }
+
         // After an update the previous copy needs a moment to close.
         _single = new Mutex(false, "DeskExtend.SingleInstance");
         bool mine;

@@ -1,0 +1,37 @@
+# Runs the single exe on a fresh Windows machine: does it start alone, and can it add the extra screen?
+name: Clean PC test
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 9.0.x }
+      - run: dotnet publish src/DeskExtend -c Release -o publish
+      - name: Run it from an empty folder
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory C:\only-exe
+          Copy-Item publish\DeskExtend.exe $dir
+          # Nobody can click Windows' "install this device software?" question here, so trust the publisher on this test machine.
+          $cert = (Get-AuthenticodeSignature src\DeskExtend\Assets\driver\MttVDD.dll).SignerCertificate
+          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+          $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
+          $p = Start-Process C:\only-exe\DeskExtend.exe --install-extra-screen -PassThru
+          if (!$p.WaitForExit(120000)) { throw 'Driver setup hangs' }
+          "Driver setup exit code: $($p.ExitCode)"
+          Start-Sleep 5
+          Get-PnpDevice -Class Display | Format-Table Status, FriendlyName, InstanceId | Out-String
+          Remove-Item Env:DOTNET_ROOT -ErrorAction SilentlyContinue
+          $app = Start-Process C:\only-exe\DeskExtend.exe -PassThru
+          Start-Sleep 15
+          $log = Get-Content "$env:LOCALAPPDATA\DeskExtend\log.txt"; $log
+          if ($app.HasExited) { throw 'The app did not stay open' }
+          if ($p.ExitCode) { throw 'Driver setup failed' }
+          if (!($log -match 'Screens:.*Extra screen')) { throw 'The extra screen did not appear' }
+          if (!(Test-NetConnection 127.0.0.1 -Port 59150).TcpTestSucceeded) { throw 'Not listening for tablets' }
+          if ($log -match 'error|could not') { throw 'The log reports a problem' }

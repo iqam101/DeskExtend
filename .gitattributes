@@ -1,3 +1,8 @@
 * text=auto
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+*.inf -text
+*.cat binary
+*.dll binary
+*.exe binary
+*.apk binary

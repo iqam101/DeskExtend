@@ -37,6 +37,7 @@
     <Resource Include="Assets\app.ico" />
     <EmbeddedResource Include="Assets\adb\*" LogicalName="tools/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets\DeskExtend-Tablet.apk" LogicalName="tools/DeskExtend-Tablet.apk" />
+    <EmbeddedResource Include="Assets\driver\*" LogicalName="driver/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets\receiver.html" LogicalName="receiver.html" />
   </ItemGroup>
 </Project>
