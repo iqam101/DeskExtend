@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     readonly Tablets _tablets;
     readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     readonly DispatcherTimer _statsTimer = new() { Interval = TimeSpan.FromSeconds(1) };
-    bool _loading = true, _settingUp, _updating;
+    bool _loading = true, _updating;
     string? _problem, _screens;
     Update? _update;
     Frame? _shown;
@@ -37,7 +37,7 @@ public partial class MainWindow : Window
         AutoSwitch.IsChecked = _settings.AutoOpen;
 
         _server.ClientsChanged += () => Dispatcher.BeginInvoke(Render);
-        _tablets.Changed += () => Dispatcher.BeginInvoke(() => { _problem = null; Render(); });
+        _tablets.Changed += () => Dispatcher.BeginInvoke(OnTabletChanged);
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
         _previewTimer.Tick += (_, _) => ShowPreview();
         _statsTimer.Tick += (_, _) => { _stats = _server.TakeStats(); if (_stats.Clients > 0) Render(); };
@@ -55,6 +55,18 @@ public partial class MainWindow : Window
         Render();
         _ = Task.Run(Updater.CleanUpAsync);
         await CheckForUpdate(quiet: true);
+    }
+
+    async void OnTabletChanged()
+    {
+        _problem = null;
+        Render();
+        // The first tablet on this PC also gets its own screen. Windows asks for permission, so this happens only once.
+        if (_tablets.SettingUp || !_settings.AutoOpen || _settings.OfferedExtraScreen || _tablets.Current?.State != TabletState.Ready) return;
+        if (Displays.All().Any(d => d.Virtual)) return;
+        _settings.OfferedExtraScreen = true;
+        _settings.Save();
+        await AddExtraScreen();
     }
 
     // ---- Status ----------------------------------------------------------------------------------------------
@@ -77,7 +89,7 @@ public partial class MainWindow : Window
         string color = "#4B525B", headline, detail, empty = "Your tablet's screen appears here";
         string? button;
 
-        if (_settingUp) (headline, detail, button) = ("Setting up " + (t?.Name ?? "the tablet"), "Keep the tablet unlocked. It may ask you to allow the install.", "Working…");
+        if (_tablets.SettingUp) (headline, detail, button) = ("Setting up " + (t?.Name ?? "the tablet"), "Keep the tablet unlocked. It may ask you to allow the install.", "Working…");
         else if (!_server.Running) (headline, detail, button) = ("Stopped", "Nothing is being shared.", "Start");
         else if (live)
         {
@@ -105,8 +117,14 @@ public partial class MainWindow : Window
             (headline, detail, button) = ("Plug in your tablet", "Use a USB cable. On the tablet, turn on USB debugging in Settings, Developer options.", null);
             if (_tablets.AppleDevice != null) (headline, detail) = (_tablets.AppleDevice + " is plugged in", "Choose Show connection code to connect it.");
             empty = "Connect a tablet with a USB cable";
+            if (_tablets.LockedDevice is { } locked)
+            {
+                color = "Warn";
+                (headline, detail) = (locked + " is plugged in", "Turn on USB debugging once: in Settings, About, tap Build number seven times, then open Developer options.");
+                empty = "Turn on USB debugging to continue";
+            }
         }
-        if (_problem != null) { detail = _problem; color = "Warn"; }
+        if ((_problem ?? _tablets.Problem) is { } problem && !live && !_tablets.SettingUp) { detail = problem; color = "Warn"; }
 
         Dot.Fill = color.StartsWith('#') ? (Brush)new BrushConverter().ConvertFrom(color)! : (Brush)FindResource(color);
         Headline.Text = headline;
@@ -114,7 +132,7 @@ public partial class MainWindow : Window
         EmptyText.Text = empty;
         MainButton.Visibility = button == null ? Visibility.Collapsed : Visibility.Visible;
         MainButton.Content = button;
-        MainButton.IsEnabled = !_settingUp;
+        MainButton.IsEnabled = !_tablets.SettingUp;
         MainButton.Style = (Style)FindResource(button == "Stop" ? typeof(Button) : "Primary");
         if (!live) { Preview.Source = null; _shown = null; }
         EmptyState.Visibility = Preview.Source == null ? Visibility.Visible : Visibility.Hidden;
@@ -126,12 +144,8 @@ public partial class MainWindow : Window
         else if (_server.ClientCount > 0) await Task.Run(_server.Stop);
         else if (_tablets.Current is { } t)
         {
-            _settingUp = true;
             _problem = null;
-            Render();
-            var problem = await Task.Run(() => _tablets.SetUp(t));
-            _settingUp = false;
-            _problem = problem;
+            await Task.Run(() => _tablets.SetUp(t));
         }
         Render();
     }
@@ -213,7 +227,12 @@ public partial class MainWindow : Window
     async void Extend_Click(object sender, RoutedEventArgs e)
     {
         if (Displays.All().Any(d => d.Virtual)) Displays.Extend();
-        else
+        else await AddExtraScreen();
+    }
+
+    async Task AddExtraScreen()
+    {
+        if (!ExtendButton.IsEnabled) return;
         {
             bool installed = Displays.VirtualDriverInstalled();
             ExtendButton.IsEnabled = false;

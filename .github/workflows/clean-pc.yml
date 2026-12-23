@@ -35,3 +35,61 @@ jobs:
           if (!($log -match 'Screens:.*Extra screen')) { throw 'The extra screen did not appear' }
           if (!(Test-NetConnection 127.0.0.1 -Port 59150).TcpTestSucceeded) { throw 'Not listening for tablets' }
           if ($log -match 'error|could not') { throw 'The log reports a problem' }
+
+  # Opens the app, then "plugs in" an Android device (an emulator) that has never seen it. Nothing is pressed.
+  plug-in:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 9.0.x }
+      - name: Prepare Android
+        shell: pwsh
+        run: |
+          $sdk = "$env:ANDROID_HOME"; $bin = (Get-ChildItem "$sdk\cmdline-tools\*\bin" | Select-Object -Last 1).FullName
+          $image = 'system-images;android-28;default;x86_64'
+          (1..20 | ForEach-Object { 'y' }) | & "$bin\sdkmanager.bat" --install emulator platform-tools $image | Select-Object -Last 3
+          'no' | & "$bin\avdmanager.bat" create avd -n tablet -k $image --device pixel_c --force
+          & "$sdk\emulator\emulator.exe" -accel-check
+          exit 0
+      - run: dotnet publish src/DeskExtend -c Release -o publish
+      - name: Plug in an Android device
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory C:\only-exe, shots | Out-Null
+          Copy-Item publish\DeskExtend.exe C:\only-exe
+          $cert = (Get-AuthenticodeSignature src\DeskExtend\Assets\driver\MttVDD.dll).SignerCertificate
+          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
+          $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
+          $app = Start-Process C:\only-exe\DeskExtend.exe -PassThru
+          Start-Sleep 10
+          & "$env:ANDROID_HOME\emulator\emulator.exe" -accel-check | Out-Null
+          $accel = if ($LASTEXITCODE -eq 0) { 'on' } else { 'off' }
+          "Emulator acceleration: $accel"
+          $emu = Start-Process "$env:ANDROID_HOME\emulator\emulator.exe" "-avd tablet -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel $accel" -PassThru -RedirectStandardOutput emu.txt -RedirectStandardError emu-err.txt
+          $file = "$env:LOCALAPPDATA\DeskExtend\log.txt"; $adb = "$env:LOCALAPPDATA\DeskExtend\tools\adb.exe"
+          $done = $false
+          foreach ($i in 1..180) {
+            Start-Sleep 10
+            $log = Get-Content $file -Raw
+            if ($emu.HasExited) { 'The emulator stopped'; break }
+            if ($log -match 'Tablet app installed' -and $log -match 'Screens:.*Extra screen' -and (Get-NetTCPConnection -LocalPort 59150 -State Established -ErrorAction SilentlyContinue)) { $done = $true; break }
+          }
+          "Waited $($i * 10) seconds"
+          Start-Sleep 30
+          & $adb devices -l
+          & $adb shell dumpsys package com.deskextend.app | Select-String versionCode, firstInstallTime
+          & $adb reverse --list
+          & $adb shell "dumpsys activity activities | grep -i mResumedActivity"
+          & $adb shell screencap -p /sdcard/s.png; & $adb pull /sdcard/s.png shots\tablet.png
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $b = [Windows.Forms.SystemInformation]::VirtualScreen; $bmp = [Drawing.Bitmap]::new($b.Width, $b.Height)
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $bmp.Save("$PWD\shots\pc.png")
+          Get-Content $file
+          'Emulator:'; Get-Content emu.txt, emu-err.txt -Tail 15
+          if ($app.HasExited) { throw 'The app did not stay open' }
+          if (!$done) { throw 'The device was not set up by itself' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }

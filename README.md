@@ -8,9 +8,9 @@ Use an Android tablet as a second screen for Windows over a USB cable, with soun
 
 1. On the tablet, turn on **USB debugging** in Settings, Developer options. (No Developer options? Tap Build number seven times in About tablet.)
 2. Open DeskExtend and plug in the tablet. Tap **Allow** on the tablet.
-3. Press **Set up tablet**. This installs the tablet app and connects.
+DeskExtend then installs its app on the tablet, opens it and connects. The first time on a PC, it also adds the extra screen: choose Yes and Install when Windows asks.
 
-From then on, plugging in the tablet is enough.
+From then on, plugging in the tablet is enough. To stop this happening by itself, turn off **Set up and open when plugged in**.
 
 ## iPhone, iPad or a browser
 
@@ -18,7 +18,7 @@ Press **Show connection code** and scan it. The device must be on the same Wi-Fi
 
 ## Use the tablet as its own screen
 
-Press **Add extra screen** once, and choose Yes and Install when Windows asks. This installs the bundled [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) (MIT License). Then drag windows onto the extra screen. Without it, the tablet mirrors a screen you already have.
+This is set up with the first tablet. You can also press **Add extra screen** and choose Yes and Install when Windows asks. It installs the bundled [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) (MIT License). Then drag windows onto the extra screen. Without it, the tablet mirrors a screen you already have.
 
 To remove it, open Device Manager, Display adapters, right-click Virtual Display Driver and choose Uninstall device.
 

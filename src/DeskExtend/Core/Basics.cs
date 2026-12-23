@@ -69,6 +69,7 @@ sealed class Settings
     public Quality Quality { get; set; } = Quality.Balanced;
     public bool Sound { get; set; } = true;
     public bool AutoOpen { get; set; } = true;
+    public bool OfferedExtraScreen { get; set; }
     public bool WebEnabled { get; set; }
     public string WebKey { get; set; } = "";
 

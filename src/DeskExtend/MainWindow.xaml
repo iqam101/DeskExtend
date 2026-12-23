@@ -68,7 +68,7 @@
             <RadioButton x:Name="Sharp" Style="{StaticResource Segment}" Content="Sharp" Tag="Sharp" Checked="Quality_Checked"/>
           </UniformGrid></Border>
         <CheckBox x:Name="SoundSwitch" Style="{StaticResource Switch}" Margin="0,16,0,7" Content="Play PC sound on the tablet" Click="Sound_Click"/>
-        <CheckBox x:Name="AutoSwitch" Style="{StaticResource Switch}" Content="Open on the tablet when plugged in" Click="Auto_Click"/>
+        <CheckBox x:Name="AutoSwitch" Style="{StaticResource Switch}" Content="Set up and open when plugged in" Click="Auto_Click"/>
 
         <Border Height="1" Background="{StaticResource Line}" Margin="0,13,0,20"/>
         <TextBlock x:Name="AppleLabel" Style="{StaticResource Label}" Text="iPhone, iPad or another browser"/>

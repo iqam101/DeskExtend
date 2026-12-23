@@ -23,9 +23,15 @@ sealed class Tablets(StreamServer server, Settings settings) : IDisposable
     readonly SemaphoreSlim _refresh = new(0, 1);
     bool _ownServer;
     int _busy;
+    readonly HashSet<string> _tried = []; // set up automatically once per connection
+    volatile string? _recheck;
 
     public Tablet? Current { get; private set; }
     public string? AppleDevice { get; private set; }
+    /// <summary>A phone or tablet that is plugged in but has USB debugging turned off.</summary>
+    public string? LockedDevice { get; private set; }
+    public bool SettingUp => Volatile.Read(ref _busy) != 0;
+    public string? Problem { get; private set; }
     public event Action? Changed;
 
     public void Start() => _ = Task.Run(Watch);
@@ -41,7 +47,7 @@ sealed class Tablets(StreamServer server, Settings settings) : IDisposable
             try
             {
                 if (Volatile.Read(ref _busy) == 0) await Poll(tick, ct);
-                if (tick % 4 == 0) await SetApple(await FindApple());
+                if (tick % 4 == 0) SetOthers(await FindApple(), UsbDevices.FindPortable());
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception e) { Log.Write("USB check failed: " + e.Message); }
@@ -63,6 +69,8 @@ sealed class Tablets(StreamServer server, Settings settings) : IDisposable
 
         var devices = list.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('\t')).Where(p => p.Length == 2)
             .Select(p => (Serial: p[0], State: p[1].Trim())).ToList();
+        if (_recheck is { } again) { _known.Remove(again); _recheck = null; }
+        _tried.IntersectWith(devices.Select(d => d.Serial));
         foreach (var gone in _known.Keys.Except(devices.Select(d => d.Serial)).ToList()) _known.Remove(gone);
 
         foreach (var (serial, state) in devices)
@@ -72,7 +80,8 @@ sealed class Tablets(StreamServer server, Settings settings) : IDisposable
             else if (state != "device") _known.Remove(serial); // offline or still starting
             else if (before == null || before.State == TabletState.NeedsPermission)
             {
-                var tablet = _known[serial] = await Inspect(serial, ct);
+                if (await Inspect(serial, ct) is not { } tablet) continue; // still starting up
+                _known[serial] = tablet;
                 await Tunnel(serial, ct);
                 if (tablet.State == TabletState.Ready && settings.AutoOpen && server.Running) await OpenApp(serial, ct);
             }
@@ -80,13 +89,23 @@ sealed class Tablets(StreamServer server, Settings settings) : IDisposable
         }
 
         var now = _known.Values.OrderByDescending(t => t.State).FirstOrDefault();
-        if (now != Current) { Current = now; Changed?.Invoke(); }
+        if (now != Current)
+        {
+            if (now?.Serial != Current?.Serial) Problem = null;
+            Current = now;
+            Changed?.Invoke();
+        }
+
+        if (settings.AutoOpen && server.Running && now is { State: TabletState.NotInstalled or TabletState.Outdated } && _tried.Add(now.Serial))
+            await SetUp(now);
     }
 
-    async Task<Tablet> Inspect(string serial, CancellationToken ct)
+    async Task<Tablet?> Inspect(string serial, CancellationToken ct)
     {
         var (_, text) = await Adb(ct, 8, "-s", serial, "shell",
-            $"getprop ro.product.manufacturer; getprop ro.product.model; dumpsys package {Package} | grep versionCode");
+            $"echo boot=$(getprop sys.boot_completed); getprop ro.product.manufacturer; getprop ro.product.model; dumpsys package {Package} | grep versionCode");
+        if (!text.Contains("boot=1")) return null;
+        text = text[(text.IndexOf("boot=1") + 6)..];
         var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
         string maker = lines.ElementAtOrDefault(0) ?? "", model = lines.ElementAtOrDefault(1) ?? "Android tablet";
         string name = maker.Length == 0 || model.StartsWith(maker, StringComparison.OrdinalIgnoreCase) ? model
@@ -102,15 +121,30 @@ sealed class Tablets(StreamServer server, Settings settings) : IDisposable
     static Task OpenApp(string serial, CancellationToken ct) =>
         Adb(ct, 8, "-s", serial, "shell", "am", "start", "-n", $"{Package}/.MainActivity");
 
-    /// <summary>Installs or updates the tablet app if needed, then opens it. Returns a message if it went wrong.</summary>
-    public async Task<string?> SetUp(Tablet tablet)
+    /// <summary>Installs or updates the tablet app if needed, then opens it. Sets Problem if it went wrong.</summary>
+    public async Task SetUp(Tablet tablet)
     {
-        Interlocked.Increment(ref _busy);
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0) return;
+        Problem = null;
+        Changed?.Invoke();
+        try { Problem = await InstallAndOpen(tablet); }
+        finally
+        {
+            _recheck = tablet.Serial;
+            Volatile.Write(ref _busy, 0);
+            Changed?.Invoke();
+            try { _refresh.Release(); } catch (SemaphoreFullException) { }
+        }
+    }
+
+    async Task<string?> InstallAndOpen(Tablet tablet)
+    {
         try
         {
             var ct = _stop.Token;
             if (tablet.State != TabletState.Ready)
             {
+                Log.Write("Installing the tablet app on " + tablet.Name);
                 var (code, text) = await Adb(ct, 120, "-s", tablet.Serial, "install", "-r", Paths.Apk);
                 if (text.Contains("UPDATE_INCOMPATIBLE"))
                 {
@@ -124,6 +158,7 @@ sealed class Tablets(StreamServer server, Settings settings) : IDisposable
                         ? "The tablet blocked the install. Allow installs over USB in Developer options, then try again."
                         : "The tablet app could not be installed. Unlock the tablet, check the cable and try again.";
                 }
+                Log.Write("Tablet app installed");
             }
             await Tunnel(tablet.Serial, ct);
             await OpenApp(tablet.Serial, ct);
@@ -133,12 +168,6 @@ sealed class Tablets(StreamServer server, Settings settings) : IDisposable
         {
             Log.Write("Setting up the tablet failed: " + e);
             return "The tablet stopped responding. Unplug it, plug it back in and try again.";
-        }
-        finally
-        {
-            Interlocked.Decrement(ref _busy);
-            _known.Remove(tablet.Serial);
-            try { _refresh.Release(); } catch (SemaphoreFullException) { }
         }
     }
 
@@ -185,10 +214,11 @@ sealed class Tablets(StreamServer server, Settings settings) : IDisposable
         }
     }
 
-    Task SetApple(string? name)
+    void SetOthers(string? apple, string? locked)
     {
-        if (name != AppleDevice) { AppleDevice = name; Changed?.Invoke(); }
-        return Task.CompletedTask;
+        if (apple == AppleDevice && locked == LockedDevice) return;
+        (AppleDevice, LockedDevice) = (apple, locked);
+        Changed?.Invoke();
     }
 
     /// <summary>Asks Apple's own USB service, if iTunes or Apple Devices is installed, whether an iPhone or iPad is plugged in.</summary>
