@@ -19,6 +19,18 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, x) => Log.Write("Fatal error: " + x.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, x) => { Log.Write("Background error: " + x.Exception); x.SetObserved(); };
 
+        if (e.Args is ["--install", var target, var process])
+        {
+            try { Updater.FinishInstall(target, int.Parse(process)); }
+            catch (Exception x)
+            {
+                Log.Write("Installing the update failed: " + x);
+                MessageBox.Show("The update could not be installed. Open DeskExtend and try again.\n\n" + x.Message, "DeskExtend");
+            }
+            Shutdown();
+            return;
+        }
+
         // After an update the previous copy needs a moment to close.
         _single = new Mutex(false, "DeskExtend.SingleInstance");
         bool mine;

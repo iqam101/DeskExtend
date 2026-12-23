@@ -9,10 +9,10 @@ namespace DeskExtend.Core;
 
 sealed record Update(Version Version, string Url, string Sha256, long Size);
 
-/// <summary>Finds new versions in the project's GitHub releases and swaps the exe in place.</summary>
+/// <summary>Finds new versions in the project's GitHub releases and installs them over the running copy.</summary>
 static class Updater
 {
-    public const string Repo = "Iqam101/DeskExtend";
+    public const string Repo = "iqam101/DeskExtend";
     const string AssetName = "DeskExtend.exe";
 
     public static Version Current { get; } = Normal(Assembly.GetExecutingAssembly().GetName().Version!);
@@ -49,10 +49,15 @@ static class Updater
         return null; // the release is still being built
     }
 
-    /// <summary>Downloads, verifies and installs the update, then starts it. The caller closes this copy.</summary>
+    static string Staged(string exe) => Path.ChangeExtension(exe, ".update.exe");
+
+    /// <summary>
+    /// Downloads and verifies the update, then starts it so that it can replace this copy. The caller must close the app.
+    /// The running exe is never touched: a single-file app keeps loading parts of itself from its own path.
+    /// </summary>
     public static async Task InstallAsync(Update update, IProgress<double> progress)
     {
-        string exe = Environment.ProcessPath!, fresh = exe + ".new", old = exe + ".old";
+        string exe = Environment.ProcessPath!, fresh = Staged(exe);
         try
         {
             using (var response = await Http.GetAsync(update.Url, HttpCompletionOption.ResponseHeadersRead))
@@ -75,21 +80,39 @@ static class Updater
                 if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("The download was damaged.");
             }
-            File.Delete(old);
-            File.Move(exe, old); // Windows lets a running program be renamed, not overwritten
-            try { File.Move(fresh, exe); }
-            catch { File.Move(old, exe); throw; }
-            Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false })?.Dispose();
+            var info = new ProcessStartInfo(fresh) { UseShellExecute = false };
+            foreach (var a in new[] { "--install", exe, Environment.ProcessId.ToString() }) info.ArgumentList.Add(a);
+            Process.Start(info)?.Dispose();
         }
-        finally { try { File.Delete(fresh); } catch (IOException) { } }
+        catch
+        {
+            try { File.Delete(fresh); } catch (IOException) { }
+            throw;
+        }
     }
 
-    /// <summary>Removes the previous version once it has closed.</summary>
+    /// <summary>Runs in the downloaded copy: waits for the old version to close, takes its place and starts from there.</summary>
+    public static void FinishInstall(string target, int oldProcess)
+    {
+        try
+        {
+            using var old = Process.GetProcessById(oldProcess);
+            if (!old.WaitForExit(20000)) throw new TimeoutException("the previous version did not close");
+        }
+        catch (ArgumentException) { } // already closed
+
+        for (int attempt = 1; ; attempt++)
+            try { File.Copy(Environment.ProcessPath!, target, overwrite: true); break; }
+            catch (Exception e) when (attempt < 20 && e is IOException or UnauthorizedAccessException) { Thread.Sleep(500); } // a virus scanner may hold it briefly
+        Process.Start(new ProcessStartInfo(target, "--updated") { UseShellExecute = false })?.Dispose();
+    }
+
+    /// <summary>Removes the downloaded copy once it has done its work.</summary>
     public static async Task CleanUpAsync()
     {
-        string old = Environment.ProcessPath + ".old";
-        for (int i = 0; i < 10 && File.Exists(old); i++)
-            try { File.Delete(old); }
+        string fresh = Staged(Environment.ProcessPath!);
+        for (int i = 0; i < 10 && File.Exists(fresh); i++)
+            try { File.Delete(fresh); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Task.Delay(1000); }
     }
 }

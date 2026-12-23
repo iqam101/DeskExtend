@@ -2,7 +2,7 @@
 
 Use an Android tablet as a second screen for Windows over a USB cable, with sound and touch. iPhones, iPads and other devices can connect through their browser.
 
-**[Download DeskExtend.exe](https://github.com/Iqam101/DeskExtend/releases/latest/download/DeskExtend.exe)**. It is one file and needs no installation (Windows 10 or 11, 64-bit).
+**[Download DeskExtend.exe](https://github.com/iqam101/DeskExtend/releases/latest/download/DeskExtend.exe)**. It is one file and needs no installation (Windows 10 or 11, 64-bit).
 
 ## Android tablet
 

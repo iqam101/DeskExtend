@@ -16,4 +16,4 @@ git diff --cached --quiet
 if ($LASTEXITCODE) { Invoke-Checked { git commit -m "Release $Version" } }
 Invoke-Checked { git tag "v$Version" }
 Invoke-Checked { git push origin HEAD "v$Version" }
-Write-Host "Pushed. GitHub is building the release: https://github.com/Iqam101/DeskExtend/actions"
+Write-Host "Pushed. GitHub is building the release: https://github.com/iqam101/DeskExtend/actions"
