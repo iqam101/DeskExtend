@@ -11,7 +11,7 @@
     <RootNamespace>DeskExtend</RootNamespace>
     <Product>DeskExtend</Product>
     <AssemblyTitle>DeskExtend</AssemblyTitle>
-    <Version>2.0.1</Version>
+    <Version>2.1.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
